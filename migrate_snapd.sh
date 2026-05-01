@@ -10,9 +10,6 @@ VERSION="3.5.0"
 STATE_FILE="/var/run/snapd_migrate.state"
 PID_FILE="/var/run/snapd_migrate.pid"
 PROGRESS_FILE="/var/run/snapd_migrate.progress"
-WEBHOOK_URL="${WEBHOOK_URL:-}"
-DINGTALK_WEBHOOK="${DINGTALK_WEBHOOK:-}"
-SLACK_WEBHOOK="${SLACK_WEBHOOK:-}"
 
 # 默认配置
 AUTO_YES=false
@@ -72,10 +69,7 @@ snapd 数据目录迁移脚本 v$VERSION
   --use-parallel      使用并行 rsync 加速大量小文件迁移
   --keep-backup-days N 保留备份天数（默认30天）
 
-环境变量:
-  WEBHOOK_URL         通用 Webhook URL
-  DINGTALK_WEBHOOK    钉钉机器人 Webhook
-  SLACK_WEBHOOK       Slack Webhook URL
+
 
 示例:
   sudo $0                                    # 交互式迁移
@@ -97,41 +91,6 @@ log_error() { echo -e "${RED}$(date '+%Y-%m-%d %H:%M:%S') - ERROR: $1${NC}" | te
 log_success() { echo -e "${GREEN}$(date '+%Y-%m-%d %H:%M:%S') - SUCCESS: $1${NC}" | tee -a "$LOG_FILE"; }
 log_info() { echo -e "${BLUE}$(date '+%Y-%m-%d %H:%M:%S') - INFO: $1${NC}" | tee -a "$LOG_FILE"; }
 log_warning() { echo -e "${YELLOW}$(date '+%Y-%m-%d %H:%M:%S') - WARNING: $1${NC}" | tee -a "$LOG_FILE"; }
-
-# ============ 增强的通知函数 ============
-send_notification() {
-    local subject="$1"
-    local message="$2"
-    local status="$3"
-    
-    logger -t "snapd-migrate" "$status: $message"
-    
-    # Webhook 通知
-    if [ -n "$WEBHOOK_URL" ]; then
-        curl -X POST -H "Content-Type: application/json" \
-            -d "{\"subject\":\"$subject\",\"message\":\"$message\",\"status\":\"$status\",\"host\":\"$(hostname)\",\"timestamp\":\"$(date -Iseconds)\"}" \
-            "$WEBHOOK_URL" --connect-timeout 5 --max-time 10 2>/dev/null || true
-    fi
-    
-    # 钉钉机器人
-    if [ -n "$DINGTALK_WEBHOOK" ]; then
-        local dingtalk_msg="{\"msgtype\":\"text\",\"text\":{\"content\":\"[$status] $subject\\n主机: $(hostname)\\n时间: $(date '+%Y-%m-%d %H:%M:%S')\\n详情: $message\"}}"
-        curl -X POST -H "Content-Type: application/json" \
-            -d "$dingtalk_msg" \
-            "$DINGTALK_WEBHOOK" --connect-timeout 5 --max-time 10 2>/dev/null || true
-    fi
-    
-    # Slack Webhook
-    if [ -n "$SLACK_WEBHOOK" ]; then
-        local color="good"
-        [ "$status" = "ERROR" ] && color="danger"
-        [ "$status" = "WARNING" ] && color="warning"
-        
-        curl -X POST -H "Content-Type: application/json" \
-            -d "{\"attachments\":[{\"color\":\"$color\",\"title\":\"[$status] $subject\",\"text\":\"$message\",\"fields\":[{\"title\":\"Host\",\"value\":\"$(hostname)\",\"short\":true},{\"title\":\"Time\",\"value\":\"$(date '+%Y-%m-%d %H:%M:%S')\",\"short\":true}]}]}" \
-            "$SLACK_WEBHOOK" --connect-timeout 5 --max-time 10 2>/dev/null || true
-    fi
-}
 
 # ============ 日志轮转 ============
 rotate_logs() {
@@ -1446,7 +1405,6 @@ rollback() {
     verify_rollback
     
     clear_state
-    send_notification "snapd迁移" "回滚完成" "ROLLBACK"
     log_success "回滚完成"
     
     trap 'handle_error $? $LINENO' ERR
